@@ -1,0 +1,61 @@
+<main class="gallery">
+    <nav class="tabs" aria-label="Categorieën">
+        @foreach (var tab in Tabs)
+        {
+            <button @key="tab" class="@(tab == Category ? "active" : "")" aria-pressed="@(tab == Category ? "true" : "false")"
+                    @onclick="() => CategoryChanged.InvokeAsync(tab)">@tab</button>
+        }
+    </nav>
+    @if (!Visible.Any())
+    {
+        <p class="empty">Je hebt nog geen plaat waar je mee bezig bent.</p>
+    }
+    <div class="cards">
+        @foreach (var picture in Visible)
+        {
+            var count = Filled(picture).Count;
+            <button @key="picture.Id" class="card" @onclick="() => OnOpen.InvokeAsync(picture)">
+                <span class="frame">
+                    <img src="@($"pictures/{picture.Id}-thumb.webp?v={AppInfo.Version}")" alt="" loading="lazy" width="400" height="400" />
+                    @if (count == picture.Regions)
+                    {
+                        <span class="done" title="Klaar">✓</span>
+                    }
+                    else if (count > 0)
+                    {
+                        <canvas data-picture="@picture.Id" data-filled="@string.Join(',', Filled(picture))" width="400" height="400"></canvas>
+                        <span class="bar"><i style="width:@(count * 100 / picture.Regions)%"></i></span>
+                    }
+                </span>
+                <strong>@picture.Title</strong>
+                <small>@picture.Regions vlakken, @picture.Colors kleuren</small>
+            </button>
+        }
+    </div>
+</main>
+
+@code {
+    public const string AllTab = "Alles";
+    private const string BusyTab = "Bezig";
+
+    [Inject] private PictureLibrary Library { get; set; } = default!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, IReadOnlyList<int>> Progress { get; set; } = default!;
+    [Parameter, EditorRequired] public IJSObjectReference Board { get; set; } = default!;
+    [Parameter] public string Category { get; set; } = AllTab;
+    [Parameter] public EventCallback<string> CategoryChanged { get; set; }
+    [Parameter] public EventCallback<PictureInfo> OnOpen { get; set; }
+
+    private IEnumerable<string> Tabs => [AllTab, BusyTab, .. Library.Categories];
+
+    private IEnumerable<PictureInfo> Visible => Category switch
+    {
+        AllTab => Library.Pictures,
+        BusyTab => Library.Pictures.Where(p => Filled(p).Count is > 0 and var n && n < p.Regions),
+        _ => Library.Pictures.Where(p => p.Category == Category)
+    };
+
+    private IReadOnlyList<int> Filled(PictureInfo picture) => Progress.GetValueOrDefault(picture.Id) ?? [];
+
+    // Pictures in progress are drawn from their real state
+    protected override async Task OnAfterRenderAsync(bool firstRender) => await Board.InvokeVoidAsync("drawThumbnails");
+}

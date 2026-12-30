@@ -1,0 +1,55 @@
+@implements IAsyncDisposable
+
+<div class="board" @ref="host">
+    <canvas aria-label="@($"Kleurplaat {Session.Picture.Title}")"></canvas>
+</div>
+
+@code {
+    private ElementReference host;
+    private DotNetObjectReference<ColorBoard>? selfRef;
+    private int shownColor = -1;
+
+    [Parameter, EditorRequired] public ColoringSession Session { get; set; } = default!;
+    [Parameter, EditorRequired] public IJSObjectReference Board { get; set; } = default!;
+    /// <summary>Tap on an unfilled region.</summary>
+    [Parameter] public EventCallback<int> OnTap { get; set; }
+    /// <summary>Long press on an unfilled region.</summary>
+    [Parameter] public EventCallback<int> OnPick { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            selfRef = DotNetObjectReference.Create(this);
+            await Board.InvokeVoidAsync("open", host, selfRef, Session.Picture.Id, Session.Filled);
+        }
+        if (shownColor == Session.SelectedColor) return;
+        shownColor = Session.SelectedColor;
+        await Board.InvokeVoidAsync("select", shownColor);
+    }
+
+    [JSInvokable]
+    public Task TapAsync(int region) => OnTap.InvokeAsync(region);
+
+    [JSInvokable]
+    public Task PickAsync(int region) => OnPick.InvokeAsync(region);
+
+    public ValueTask PaintAsync(int region) => Board.InvokeVoidAsync("paint", region);
+    public ValueTask ShowHintAsync() => Board.InvokeVoidAsync("hint");
+    public ValueTask FitAsync() => Board.InvokeVoidAsync("fit");
+    public ValueTask ReplayAsync() => Board.InvokeVoidAsync("replay", Session.Filled);
+    public ValueTask ExportAsync() => Board.InvokeVoidAsync("exportImage", Session.Picture.Title);
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            await Board.InvokeVoidAsync("close");
+        }
+        catch (JSDisconnectedException)
+        {
+            // Page is closing
+        }
+        selfRef?.Dispose();
+    }
+}

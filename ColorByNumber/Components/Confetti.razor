@@ -1,0 +1,10 @@
+<div class="confetti" aria-hidden="true">
+    @for (var i = 0; i < Count; i++)
+    {
+        <i @key="i" style="--x:@(i * 100 / Count)%;--hue:@(i * 47 % 360);--fall:@(1800 + i * 137 % 1400)ms;--wait:@(i * 71 % 900)ms;--drift:@(i * 53 % 160 - 80)px"></i>
+    }
+</div>
+
+@code {
+    private const int Count = 60;
+}

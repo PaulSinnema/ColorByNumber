@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <!-- Filled in by deploy.yml; "dev" disables the update check -->
+    <meta name="app-version" content="dev" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ColorByNumber" />
+    <title>ColorByNumber</title>
+    <base href="/" />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="apple-touch-icon" href="icon-180.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="preload" id="webassembly" />
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; }
+        #app { height: 100%; }
+        .app {
+            --bg: #eceef4; --panel: #fff; --text: #1f2130; --soft: #5a5e74; --line: #cfd3e1; --accent: #c2255c;
+            position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+            font-family: system-ui, "Segoe UI", Arial, sans-serif; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+            padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        }
+        .app.dark { --bg: #16171f; --panel: #242632; --text: #eceef6; --soft: #a7abc0; --line: #3c3f50; --accent: #d6386d; }
+        button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: scale .12s; }
+        button:active:not(:disabled) { scale: .95; }
+        button:disabled { cursor: default; opacity: .45; }
+        button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+        .primary { background: var(--accent) !important; border-color: var(--accent) !important; color: #fff; }
+        header { display: flex; align-items: center; gap: 6px; padding: 4px 12px; min-height: 52px; }
+        header h1 { margin: 0 6px; font-size: 20px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .icon { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: none; font-size: 22px; line-height: 1; }
+        .icon:hover { background: var(--panel); }
+        .push { margin-left: auto; }
+        .version { font-size: 14px; color: var(--soft); font-variant-numeric: tabular-nums; }
+        .message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; text-align: center; color: var(--soft); }
+        .message button, .tools button, .finished button, .dialog button { min-height: 44px; padding: 0 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); font-weight: 550; }
+
+        /* Gallery */
+        .gallery { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0 16px 24px; }
+        .tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; margin: 0 -16px 12px; padding: 6px 16px 10px; overflow-x: auto; background: var(--bg); scrollbar-width: none; }
+        .tabs::-webkit-scrollbar { display: none; }
+        .tabs button { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
+        .tabs .active { background: var(--text); border-color: var(--text); color: var(--bg); }
+        .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 44vw), 1fr)); gap: 18px 16px; }
+        .card { display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0; background: none; text-align: left; }
+        .card strong { margin-top: 6px; font-size: 16px; line-height: 1.25; }
+        .card small { font-size: 13px; color: var(--soft); }
+        .frame { position: relative; display: block; width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
+        .frame img, .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .bar { position: absolute; inset: auto 10px 10px; height: 8px; border-radius: 4px; background: rgb(255 255 255 / .85); box-shadow: 0 0 0 1px rgb(0 0 0 / .25); overflow: hidden; }
+        .bar i { display: block; height: 100%; background: var(--accent); }
+        .done { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #2b8a3e; color: #fff; font-weight: 700; }
+        .empty { padding: 24px 0; color: var(--soft); }
+
+        /* Colouring */
+        .play { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .board { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
+        .board canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+        .side { padding: 8px 0 10px; border-top: 1px solid var(--line); background: var(--panel); }
+        .tools { display: flex; justify-content: center; gap: 8px; padding: 0 12px 8px; }
+        .tools button { background: var(--bg); }
+        .palette { --size: 52px; display: flex; gap: 8px; overflow-x: auto; padding: 5px 14px; scrollbar-width: none; }
+        .palette::-webkit-scrollbar { display: none; }
+        .swatch { flex: none; position: relative; width: var(--size); height: var(--size); padding: 5px; border: 0; border-radius: 50%; background: conic-gradient(var(--accent) var(--progress), var(--line) 0); }
+        .swatch span { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; background: var(--color); color: var(--ink); font-size: 18px; font-weight: 650; box-shadow: 0 0 0 2px var(--panel); }
+        .swatch.selected { box-shadow: 0 0 0 3px var(--text); }
+        .swatch.nudge { animation: nudge .5s 2; }
+        .finished { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; padding: 8px 12px; }
+        .finished strong { font-size: 24px; }
+        @keyframes nudge { 25% { transform: translateX(-5px) rotate(-6deg); } 75% { transform: translateX(5px) rotate(6deg); } }
+
+        /* Tablets: all colours in view, large enough for fingers */
+        @media (min-width: 700px) {
+            .palette { --size: 58px; flex-wrap: wrap; justify-content: center; overflow: visible; gap: 10px; }
+            .swatch span { font-size: 20px; }
+            .cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+        }
+        /* Landscape: colours beside the square picture */
+        @media (orientation: landscape) {
+            .play { flex-direction: row; }
+            .side { width: clamp(190px, 27vw, 330px); overflow-y: auto; border-top: 0; border-left: 1px solid var(--line); display: flex; flex-direction: column; justify-content: safe center; }
+            .tools { flex-wrap: wrap; }
+            .palette { flex-wrap: wrap; justify-content: center; overflow: visible; }
+            .finished { flex-direction: column; }
+        }
+        @media (orientation: landscape) and (max-height: 780px) and (min-width: 700px) { .palette { --size: 52px; gap: 8px; } }
+        @media (orientation: landscape) and (max-height: 500px) { header { min-height: 44px; padding-block: 0; } .palette { --size: 44px; } }
+
+        .overlay { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 16px; background: rgb(0 0 0 / .5); }
+        .dialog { display: flex; flex-direction: column; gap: 10px; width: min(360px, 100%); padding: 24px; border-radius: 18px; background: var(--panel); text-align: center; }
+        .dialog h2 { margin: 0; font-size: 22px; }
+        .dialog p { margin: 0 0 8px; color: var(--soft); line-height: 1.5; }
+        .confetti { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; }
+        .confetti i { position: absolute; left: var(--x); top: -20px; width: 10px; height: 15px; border-radius: 2px; background: hsl(var(--hue) 85% 60%); animation: fall var(--fall) var(--wait) both linear; }
+        @keyframes fall { 90% { opacity: 1; } to { opacity: 0; transform: translate(var(--drift), 105vh) rotate(720deg); } }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .confetti { display: none; } }
+        .loading { height: 100%; display: grid; place-items: center; font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #eceef4; color: #1f2130; }
+        @media (prefers-color-scheme: dark) { html { background: #16171f; } .loading { background: #16171f; color: #eceef6; } }
+        #blazor-error-ui { display: none; position: fixed; inset: auto 0 0; z-index: 50; padding: 8px 12px; background: #b32121; color: #fff; font-family: system-ui, "Segoe UI", Arial, sans-serif; }
+        #blazor-error-ui a { color: #fff; }
+        #blazor-error-ui .dismiss { float: right; cursor: pointer; }
+    </style>
+    <script type="importmap"></script>
+    <script>window.systemTheme = { isDark: () => matchMedia('(prefers-color-scheme: dark)').matches };</script>
+    <script>
+        // Automatic updates; GitHub Pages lets browsers cache every file for 10 minutes
+        window.appUpdater = (function () {
+            const CHECK_INTERVAL = 60000;
+            const RETRY_INTERVAL = 60000;
+            const START_TIMEOUT = 45000;
+            const MAX_RECOVERIES = 2;
+            const RECOVER_KEY = 'colorbynumber.recover';
+            const UPDATE_KEY = 'colorbynumber.update';
+            const current = document.querySelector('meta[name="app-version"]').content;
+            let checking = false;
+
+            async function reloadFresh() {
+                const url = new URL(location.pathname, location.origin);
+                // Replace the cached page, so the next normal visit is fresh too
+                try { await fetch(url, { cache: 'reload' }); } catch { }
+                // Unique address, so neither browser nor CDN can answer from cache
+                url.searchParams.set('u', Date.now());
+                location.replace(url);
+            }
+
+            async function check() {
+                if (current === 'dev' || checking) return;
+                checking = true;
+                try {
+                    const response = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+                    if (!response.ok) return;
+                    const { version } = await response.json();
+                    if (!version || version === current) return;
+                    // No endless reloading while the CDN still serves the old page
+                    const [tried, time] = (sessionStorage.getItem(UPDATE_KEY) || '').split('|');
+                    if (tried === version && Date.now() - Number(time) < RETRY_INTERVAL) return;
+                    sessionStorage.setItem(UPDATE_KEY, version + '|' + Date.now());
+                    await reloadFresh();
+                } catch {
+                    // Offline: try again later
+                } finally {
+                    checking = false;
+                }
+            }
+
+            // Old page that refers to files that no longer exist
+            function recover() {
+                const count = Number(sessionStorage.getItem(RECOVER_KEY) || 0);
+                if (count >= MAX_RECOVERIES) return;
+                sessionStorage.setItem(RECOVER_KEY, count + 1);
+                reloadFresh();
+            }
+
+            const watchdog = setTimeout(recover, START_TIMEOUT);
+            check();
+            setInterval(check, CHECK_INTERVAL);
+            document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+
+            return {
+                recover,
+                ready() {
+                    clearTimeout(watchdog);
+                    sessionStorage.removeItem(RECOVER_KEY);
+                    if (location.search) history.replaceState(null, '', location.pathname);
+                }
+            };
+        })();
+    </script>
+</head>
+<body>
+    <div id="app"><div class="loading">Laden…</div></div>
+    <div id="blazor-error-ui">
+        Er is een fout opgetreden. <a href="." class="reload">Herladen</a>
+        <span class="dismiss">✕</span>
+    </div>
+    <script src="_framework/blazor.webassembly#[.{fingerprint}].js" onerror="appUpdater.recover()"></script>
+</body>
+</html>

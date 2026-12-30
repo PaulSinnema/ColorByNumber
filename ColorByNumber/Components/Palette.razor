@@ -1,0 +1,31 @@
+<div class="palette" role="toolbar" aria-label="Kleuren">
+    @for (var i = 0; i < Session.Palette.Count; i++)
+    {
+        var color = i;
+        if (Session.IsColorDone(color)) continue;
+        <button @key="color" id="@($"color-{color}")" class="@SwatchClass(color)" aria-label="@($"Kleur {color + 1}")"
+                aria-pressed="@(color == Session.SelectedColor ? "true" : "false")"
+                style="@SwatchStyle(color)" @onclick="() => OnSelect.InvokeAsync(color)">
+            <span>@(color + 1)</span>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ColoringSession Session { get; set; } = default!;
+    /// <summary>Colour that belongs to a wrongly tapped region.</summary>
+    [Parameter] public int? NudgedColor { get; set; }
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+
+    private string SwatchClass(int color) =>
+        $"swatch {(color == Session.SelectedColor ? "selected" : "")} {(color == NudgedColor ? "nudge" : "")}";
+
+    private string SwatchStyle(int color) => FormattableString.Invariant(
+        $"--color:{Session.Palette[color]};--ink:{(IsLight(Session.Palette[color]) ? "#1d1d24" : "#fff")};--progress:{Session.Progress(color) * 360:0}deg");
+
+    private static bool IsLight(string hex)
+    {
+        var rgb = Convert.ToInt32(hex[1..], 16);
+        return ((rgb >> 16) * 299 + ((rgb >> 8) & 255) * 587 + (rgb & 255) * 114) / 1000 > 145;
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "ColorByNumber": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:11858;http://localhost:11859"
+    }
+  }
+}

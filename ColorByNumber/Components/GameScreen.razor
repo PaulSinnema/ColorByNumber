@@ -1,0 +1,201 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject PictureLibrary Library
+@inject GameStorage Storage
+
+<div class="app @(IsDark ? "dark" : "")">
+    <header>
+        @if (session is not null)
+        {
+            <button class="icon" title="Galerij" aria-label="Galerij" @onclick="CloseAsync">←</button>
+            <h1>@session.Picture.Title</h1>
+        }
+        else
+        {
+            <h1>ColorByNumber</h1>
+        }
+        <button class="icon push" title="@ThemeLabel" aria-label="@ThemeLabel" @onclick="ToggleThemeAsync">@(IsDark ? "☀" : "☾")</button>
+        <div class="version">v@(AppInfo.Version)</div>
+    </header>
+
+    @if (failed)
+    {
+        <main class="message">
+            <p>De platen konden niet worden geladen. Controleer je internetverbinding.</p>
+            <button class="primary" @onclick="LoadAsync">Opnieuw proberen</button>
+        </main>
+    }
+    else if (boardModule is null || busy)
+    {
+        <main class="message"><p>Laden…</p></main>
+    }
+    else if (session is null)
+    {
+        <Gallery Board="boardModule" Progress="progress" @bind-Category="category" OnOpen="OpenAsync" />
+    }
+    else
+    {
+        <main class="play">
+            <ColorBoard @key="session" @ref="board" Session="session" Board="boardModule" OnTap="TapAsync" OnPick="Pick" />
+            <div class="side">
+                @if (session.IsComplete)
+                {
+                    <div class="finished">
+                        <strong>Klaar!</strong>
+                        <button class="primary" @onclick="() => board!.ReplayAsync()">Afspelen</button>
+                        <button @onclick="() => board!.ExportAsync()">Bewaren</button>
+                        <button @onclick="CloseAsync">Galerij</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="tools">
+                        <button @onclick="() => board!.ShowHintAsync()">Zoek vlak</button>
+                        <button @onclick="() => board!.FitAsync()">Hele plaat</button>
+                        <button disabled="@(session.Filled.Count == 0)" @onclick="() => confirmReset = true">Opnieuw</button>
+                    </div>
+                    <Palette Session="session" NudgedColor="nudgedColor" OnSelect="Select" />
+                }
+            </div>
+        </main>
+        @if (justFinished)
+        {
+            <Confetti />
+        }
+        @if (confirmReset)
+        {
+            <div class="overlay">
+                <div class="dialog" role="dialog" aria-modal="true">
+                    <h2>Opnieuw beginnen?</h2>
+                    <p>Alles wat je op deze plaat hebt ingekleurd, wordt gewist.</p>
+                    <button class="primary" @onclick="ResetAsync">Wis en begin opnieuw</button>
+                    <button @onclick="() => confirmReset = false">Annuleren</button>
+                </div>
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private readonly Dictionary<string, IReadOnlyList<int>> progress = [];
+    private Settings settings = new();
+    private ColoringSession? session;
+    private ColorBoard? board;
+    private IJSObjectReference? boardModule;
+    private string category = Gallery.AllTab;
+    private int? nudgedColor;
+    private bool systemDark;
+    private bool busy = true;
+    private bool failed;
+    private bool justFinished;
+    private bool confirmReset;
+
+    private bool IsDark => settings.Dark ?? systemDark;
+    private string ThemeLabel => IsDark ? "Lichte weergave" : "Donkere weergave";
+
+    protected override async Task OnInitializedAsync()
+    {
+        systemDark = await Storage.IsSystemDarkAsync();
+        settings = await Storage.LoadSettingsAsync();
+        await LoadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await JS.InvokeVoidAsync("appUpdater.ready");
+    }
+
+    private async Task LoadAsync()
+    {
+        failed = false;
+        busy = true;
+        try
+        {
+            // Version query bypasses the browser and GitHub Pages cache
+            boardModule ??= await JS.InvokeAsync<IJSObjectReference>("import", $"./js/board.js?v={AppInfo.Version}");
+            await boardModule.InvokeVoidAsync("init", AppInfo.Version);
+            await Library.LoadAsync();
+            foreach (var picture in Library.Pictures) progress[picture.Id] = await Storage.LoadProgressAsync(picture);
+            // Reopen directly, so an automatic update does not interrupt the colouring
+            if (Library.Find(settings.OpenPicture) is { } open) await OpenAsync(open);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JSException or System.Text.Json.JsonException)
+        {
+            failed = true;
+        }
+        busy = false;
+    }
+
+    private async Task OpenAsync(PictureInfo picture)
+    {
+        busy = true;
+        failed = false;
+        try
+        {
+            var content = await boardModule!.InvokeAsync<PictureContent>("load", picture.Id);
+            session = new ColoringSession(picture, content, progress[picture.Id]);
+            justFinished = false;
+            settings.OpenPicture = picture.Id;
+        }
+        catch (JSException)
+        {
+            failed = true;
+            settings.OpenPicture = null;
+        }
+        busy = false;
+        await Storage.SaveSettingsAsync(settings);
+    }
+
+    private Task CloseAsync()
+    {
+        session = null;
+        nudgedColor = null;
+        confirmReset = false;
+        settings.OpenPicture = null;
+        return Storage.SaveSettingsAsync(settings);
+    }
+
+    private async Task TapAsync(int region)
+    {
+        if (session is null || session.IsFilled(region)) return;
+        if (!session.TryFill(region))
+        {
+            nudgedColor = session.ColorOf(region);
+            return;
+        }
+
+        nudgedColor = null;
+        justFinished = session.IsComplete;
+        progress[session.Picture.Id] = session.Filled;
+        await board!.PaintAsync(region);
+        await Storage.SaveProgressAsync(session.Picture, session.Filled);
+    }
+
+    private void Pick(int region) => Select(session!.ColorOf(region));
+
+    private void Select(int color)
+    {
+        nudgedColor = null;
+        session!.SelectColor(color);
+    }
+
+    private async Task ResetAsync()
+    {
+        var picture = session!.Picture;
+        confirmReset = false;
+        progress[picture.Id] = [];
+        await Storage.ClearProgressAsync(picture);
+        await OpenAsync(picture);
+    }
+
+    private Task ToggleThemeAsync()
+    {
+        settings.Dark = !IsDark;
+        return Storage.SaveSettingsAsync(settings);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (boardModule is not null) await boardModule.DisposeAsync();
+    }
+}
